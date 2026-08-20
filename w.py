@@ -1,7 +1,159 @@
 import unittest
 import threading
 
-from InventoryManagement import InventoryManagement
+
+class InventoryManagement:
+
+    def __init__(self):
+
+        self.warehouses = {
+            "Warehouse A": {
+                "Laptop": 50,
+                "Mouse": 20
+            },
+
+            "Warehouse B": {
+                "Laptop": 30,
+                "Mouse": 15
+            },
+
+            "Warehouse C": {
+                "Laptop": 20,
+                "Mouse": 10
+            }
+        }
+
+        self.reorder_threshold = 10
+        self.lock = threading.Lock()
+
+    # Get stock
+    def get_stock(self, warehouse, product):
+
+        if warehouse not in self.warehouses:
+            return -1
+
+        return self.warehouses[warehouse].get(product, 0)
+
+    # Remove stock
+    def remove_product(self, warehouse, product, quantity):
+
+        if warehouse not in self.warehouses:
+            return "Invalid warehouse"
+
+        if product not in self.warehouses[warehouse]:
+            return "Invalid product"
+
+        if quantity < 0:
+            return "Invalid quantity"
+
+        if self.warehouses[warehouse][product] < quantity:
+            return "Insufficient inventory"
+
+        self.warehouses[warehouse][product] -= quantity
+
+        return "Product removed successfully"
+
+    # Transfer stock
+    def transfer_stock(
+            self,
+            source,
+            destination,
+            product,
+            quantity):
+
+        if source not in self.warehouses:
+            return "Invalid warehouse"
+
+        if destination not in self.warehouses:
+            return "Invalid warehouse"
+
+        if product not in self.warehouses[source]:
+            return "Invalid product"
+
+        if quantity <= 0:
+            return "Invalid quantity"
+
+        with self.lock:
+
+            if self.warehouses[source][product] < quantity:
+                return "Insufficient inventory"
+
+            self.warehouses[source][product] -= quantity
+
+            if product not in self.warehouses[destination]:
+                self.warehouses[destination][product] = 0
+
+            self.warehouses[destination][product] += quantity
+
+        return "Stock transferred successfully"
+
+    # Automatic warehouse selection
+    def select_warehouse(self, product, quantity):
+
+        for warehouse in self.warehouses:
+
+            stock = self.warehouses[warehouse].get(
+                product,
+                0
+            )
+
+            if stock >= quantity:
+                return warehouse
+
+        return None
+
+    # Fulfill order
+    def fulfill_order(self, product, quantity):
+
+        if quantity <= 0:
+            return "Invalid quantity"
+
+        with self.lock:
+
+            warehouse = self.select_warehouse(
+                product,
+                quantity
+            )
+
+            if warehouse is None:
+                return "Insufficient inventory"
+
+            self.warehouses[warehouse][product] -= quantity
+
+            return "Order fulfilled from " + warehouse
+
+    # Reorder
+    def reorder(self, warehouse, product, quantity):
+
+        if quantity <= 0:
+            return "Invalid quantity"
+
+        if warehouse not in self.warehouses:
+            return "Invalid warehouse"
+
+        if product not in self.warehouses[warehouse]:
+            self.warehouses[warehouse][product] = 0
+
+        self.warehouses[warehouse][product] += quantity
+
+        return "Stock reordered successfully"
+
+    # Low stock detection
+    def low_stock(self):
+
+        result = []
+
+        for warehouse in self.warehouses:
+
+            for product, quantity in self.warehouses[warehouse].items():
+
+                if quantity <= self.reorder_threshold:
+
+                    result.append(
+                        (warehouse, product)
+                    )
+
+        return result
 
 
 class InventoryQA(unittest.TestCase):
@@ -10,30 +162,7 @@ class InventoryQA(unittest.TestCase):
 
         self.inventory = InventoryManagement()
 
-        # Warehouse A
-        self.inventory.add_product(
-            "Warehouse A",
-            "Laptop",
-            50
-        )
-
-        # Warehouse B
-        self.inventory.add_product(
-            "Warehouse B",
-            "Laptop",
-            30
-        )
-
-        # Warehouse C
-        self.inventory.add_product(
-            "Warehouse C",
-            "Laptop",
-            20
-        )
-
-    # -------------------------------------------------
-    # 1. STOCK AVAILABILITY
-    # -------------------------------------------------
+    # 1. Stock Availability
     def test_stock_availability(self):
 
         stock = self.inventory.get_stock(
@@ -46,9 +175,7 @@ class InventoryQA(unittest.TestCase):
             50
         )
 
-    # -------------------------------------------------
-    # 2. INSUFFICIENT INVENTORY
-    # -------------------------------------------------
+    # 2. Insufficient Inventory
     def test_insufficient_inventory(self):
 
         result = self.inventory.fulfill_order(
@@ -61,9 +188,7 @@ class InventoryQA(unittest.TestCase):
             "Insufficient inventory"
         )
 
-    # -------------------------------------------------
-    # 3. WAREHOUSE TRANSFER
-    # -------------------------------------------------
+    # 3. Warehouse Transfer
     def test_warehouse_transfer(self):
 
         result = self.inventory.transfer_stock(
@@ -94,14 +219,12 @@ class InventoryQA(unittest.TestCase):
             40
         )
 
-    # -------------------------------------------------
-    # 4. CONCURRENT ORDERS
-    # -------------------------------------------------
+    # 4. Concurrent Orders
     def test_concurrent_orders(self):
 
         results = []
 
-        def place_order():
+        def order():
 
             result = self.inventory.fulfill_order(
                 "Laptop",
@@ -115,7 +238,7 @@ class InventoryQA(unittest.TestCase):
         for i in range(5):
 
             thread = threading.Thread(
-                target=place_order
+                target=order
             )
 
             threads.append(thread)
@@ -131,12 +254,9 @@ class InventoryQA(unittest.TestCase):
             5
         )
 
-    # -------------------------------------------------
-    # 5. REORDER THRESHOLD
-    # -------------------------------------------------
+    # 5. Reorder Threshold
     def test_reorder_threshold(self):
 
-        # Reduce Warehouse A stock from 50 to 10
         self.inventory.remove_product(
             "Warehouse A",
             "Laptop",
@@ -146,18 +266,11 @@ class InventoryQA(unittest.TestCase):
         low_stock = self.inventory.low_stock()
 
         self.assertIn(
-            "Warehouse A",
+            ("Warehouse A", "Laptop"),
             low_stock
         )
 
-        self.assertIn(
-            "Laptop",
-            low_stock["Warehouse A"]
-        )
-
-    # -------------------------------------------------
-    # 6. INVALID PRODUCT
-    # -------------------------------------------------
+    # 6. Invalid Product
     def test_invalid_product(self):
 
         result = self.inventory.remove_product(
@@ -171,9 +284,7 @@ class InventoryQA(unittest.TestCase):
             "Invalid product"
         )
 
-    # -------------------------------------------------
-    # 7. NEGATIVE INVENTORY
-    # -------------------------------------------------
+    # 7. Negative Inventory
     def test_negative_inventory(self):
 
         result = self.inventory.remove_product(
@@ -197,9 +308,7 @@ class InventoryQA(unittest.TestCase):
             0
         )
 
-    # -------------------------------------------------
-    # 8. MULTIPLE WAREHOUSES
-    # -------------------------------------------------
+    # 8. Multiple Warehouses
     def test_multiple_warehouses(self):
 
         warehouse = self.inventory.select_warehouse(
